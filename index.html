@@ -5169,6 +5169,59 @@ function tourButton(){const lede=$("heroLede");if(!lede)return;let b=$("tourBtn"
   if(!b){(($("ledeMore"))||lede).insertAdjacentHTML("afterend",`<button class="tourbtn" id="tourBtn" type="button">${TOUR_ICON}<span></span></button>`);b=$("tourBtn");b.onclick=()=>startTour()}
   b.querySelector("span").textContent=t("New here? Take a quick tour of the site")}
 
+
+/* ===== Games stay still after a tap =====
+   Many games redraw their whole box when you tap, and picking a game redraws the whole Play tab.
+   For a moment the box is empty, the page gets shorter and the browser scrolls up; some taps also
+   pulled the page down to a "Next" button. After a tap (mouse or finger, not keyboard) we keep the
+   tapped spot where it was on screen, and hold the box's height until shrinking it can no longer
+   move the page. */
+(function(){
+  let keep=null,userMoved=false,held=null;
+  const sig=el=>el.tagName+"|"+(el.dataset?JSON.stringify(el.dataset):"")+"|"+(el.textContent||"").trim().slice(0,60);
+  const panel=()=>document.getElementById("panel");
+  const jump=y=>{try{window.scrollTo({top:y,behavior:"instant"})}catch(e){window.scrollTo(0,y)}};
+  function release(force){const box=held;if(!box)return;
+    if(!box.isConnected){held=null;return}
+    const prev=box.style.minHeight;box.style.minHeight="";const natural=box.offsetHeight;box.style.minHeight=prev;
+    const extra=box.offsetHeight-natural;
+    // only let the page shrink when that cannot drag the view up
+    const room=document.documentElement.scrollHeight-(scrollY+innerHeight);
+    if(force||extra<=0||room>=extra){box.style.minHeight="";held=null}}
+  function hold(box){const h=box.offsetHeight;if(held&&held!==box)release(true);
+    if(parseFloat(box.style.minHeight||0)<h)box.style.minHeight=h+"px";held=box}
+  function findAgain(k){if(k.el.isConnected&&k.el.offsetParent)return k.el;
+    const p=panel();if(!p)return null;for(const e of p.querySelectorAll(k.el.tagName))if(sig(e)===k.sig&&e.offsetParent)return e;return null}
+  function fix(){const k=keep;if(!k||userMoved)return;
+    const el=findAgain(k);let d=0;
+    if(el)d=el.getBoundingClientRect().top-k.top;
+    else{const ga=document.getElementById("gameArea");if(ga)d=ga.getBoundingClientRect().top-k.gaTop}
+    if(Math.abs(d)>2)jump(scrollY+d);
+    // if the new screen is much shorter and the view would show only empty space, show its end instead
+    const ga=document.getElementById("gameArea");if(!ga)return;
+    const kids=[...ga.children].filter(c=>c.offsetParent);const last=kids.length?kids[kids.length-1].getBoundingClientRect().bottom:ga.getBoundingClientRect().top;
+    if(last<90){jump(Math.max(0,scrollY+last-innerHeight*0.6));release(true)}}
+  document.addEventListener("click",e=>{
+    if(e.detail===0)return; // keyboard: let focus move the page as usual
+    const scope=e.target.closest&&e.target.closest("#gameArea,.playnav");if(!scope)return;
+    const el=e.target.closest("button,[role=button],[role=tab],a,label,input,.opt")||e.target;
+    if(el.closest("#shareRow"))return;
+    userMoved=false;
+    const ga=document.getElementById("gameArea");
+    keep={el,sig:sig(el),top:el.getBoundingClientRect().top,gaTop:ga?ga.getBoundingClientRect().top:0};
+    // a tap may redraw the game or the whole Play tab, so hold the whole tab's height
+    hold(panel()||scope);
+    requestAnimationFrame(()=>{fix();requestAnimationFrame(fix)});
+    setTimeout(fix,160);setTimeout(()=>{fix();keep=null;release()},480);
+  },true);
+  const moved=()=>{userMoved=true;keep=null};
+  addEventListener("touchmove",moved,{passive:true});addEventListener("wheel",moved,{passive:true});
+  addEventListener("keydown",e=>{if(/^(Arrow|Page|Home|End| )/.test(e.key))moved()});
+  addEventListener("scroll",()=>{if(held&&!keep)release()},{passive:true});
+  // another branch or tab starts from scratch
+  addEventListener("hashchange",()=>{if(held)release(true)});
+})();
+
 /* ===== v23: the "Matchday" layout. A score strip on top, a navy band with every branch as an icon tab, a two-column
    home page, card-based branch pages and a bottom tab bar on phones. Ideas taken from big sports sites (score strip,
    white cards on grey, stacked match rows, bottom bar); no club crests: teams get initials in a coloured circle. ===== */
